@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it and the paper below."
+title: "POW-GR: lossless streaming compression of point-on-wave (synchrowaveform) data"
+type: software
+authors:
+  - family-names: Tate
+    given-names: Joseph Euzebe
+    affiliation: University of Toronto
+    orcid: "https://orcid.org/0000-0002-0735-2151"
+license: MIT
+version: 1.0.0
+keywords:
+  - lossless compression
+  - synchrowaveform
+  - point-on-wave
+  - Golomb-Rice coding
+  - recursive least squares
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Tate
+      given-names: Joseph Euzebe
+      orcid: "https://orcid.org/0000-0002-0735-2151"
+  title: "Sample-by-Sample Lossless Compression of Point-on-Wave Data by Cycle-Lag and Inter-Channel Adaptive Prediction"
+  year: 2026
+  journal: "arXiv preprint arXiv:XXXX.XXXXX"

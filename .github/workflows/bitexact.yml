@@ -1,0 +1,48 @@
+name: Bit-exactness
+
+on: [push, pull_request, workflow_dispatch]
+
+jobs:
+  c-coder:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (-ffp-contract=off)
+        run: make -C c
+      - name: C streams match the Python coder
+        run: python3 tests/check_vectors.py c/grcli
+  python:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Reference implementation matches the coder
+        run: python -m powgr.reference
+      - name: Round trip in every mode
+        run: python examples/roundtrip.py
+      - name: Test vectors regenerate identically
+        run: python tests/make_vectors.py && git diff --exit-code tests/vectors.json
+      - name: Published coders round trip
+        run: python examples/compare.py
+  slipstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - run: pip install -r requirements.txt
+      - name: Build the reference-code harness
+        run: cd baselines/slipstream_check && go build -o slipstream_ref .
+      - name: The Slipstream port matches the reference code
+        run: python baselines/slipstream_check/verify.py baselines/slipstream_check/slipstream_ref

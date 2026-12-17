@@ -1,0 +1,195 @@
+--- a/src/encoder.cpp
++++ b/src/encoder.cpp
+@@ -259,6 +259,61 @@
+ #include "wave.h"
+ #include "floating.h"
+ #include "lpc_adapt.h"
++
++// ---- RLS-LMS safe-mode fix (v2) -------------------------------------------------------------
++extern short g_enc_jold_flag;
++static mtable g_wdec;                 // filter table as the decoder currently holds it
++static int g_wdec_valid = 0, g_wext = 0, g_safe_last = 0;   // ...and the decoder's current RLSLMS_ext (cleared each frame)
++
++static void dec_apply(mtable *d, int ext, const mtable *c)   // what the decoder does on reading ext
++{
++	int i;
++	if (ext & 1) {
++		d->filter_len[0] = 1;
++		d->filter_len[1] = (c->filter_len[1] >> 1) << 1;
++		d->nstage = c->nstage;
++		for (i = 2; i < c->nstage; i++) d->filter_len[i] = lms_order_table[lookup_table(lms_order_table, c->filter_len[i])];
++	}
++	if ((ext & 2) && d->filter_len[1]) { d->lambda[0] = c->lambda[0]; d->lambda[1] = c->lambda[1]; }
++	if (ext & 4) {
++		for (i = 2; i < d->nstage; i++) d->opt_mu[i] = mu_table[lookup_mu(c->opt_mu[i])];
++		d->step_size = (c->step_size / LMS_MU_INT) * LMS_MU_INT;
++	}
++}
++
++static int dec_need(const mtable *c)   // ext bits needed for the decoder to hold table c
++{
++	int i, b = 0;
++	if (!g_wdec_valid) return 7;
++	mtable t = g_wdec;
++	dec_apply(&t, 1, c);
++	if (t.nstage != g_wdec.nstage || t.filter_len[1] != g_wdec.filter_len[1]) b |= 1;
++	for (i = 2; i < t.nstage && !(b & 1); i++) if (t.filter_len[i] != g_wdec.filter_len[i]) b |= 1;
++	mtable u = (b & 1) ? t : g_wdec;
++	if (u.filter_len[1] && (u.lambda[0] != c->lambda[0] || u.lambda[1] != c->lambda[1])) b |= 2;
++	mtable w = u;
++	dec_apply(&w, 4, c);
++	if (w.step_size != u.step_size) b |= 4;
++	for (i = 2; i < u.nstage && !(b & 4); i++) if (w.opt_mu[i] != u.opt_mu[i]) b |= 4;
++	return b;
++}
++
++static BUF_TYPE g_sb[2][TOTAL_LMS_LEN]; static W_TYPE g_sw[2][TOTAL_LMS_LEN]; static P_TYPE g_sP[4][JS_LEN*JS_LEN];
++static short g_s_jold; static mtable g_s_wdec; static int g_s_wdec_valid, g_s_wext;
++static void snap_state(rlslms_buf_ptr *r, short c0, short c1, int restore)
++{
++	short cc[2] = {c0, c1}; short pp[4] = {0, 1, c0, c1};
++	for (int k = 0; k < 2; k++) {
++		if (restore) { memcpy(r->pbuf[cc[k]], g_sb[k], sizeof(g_sb[k])); memcpy(r->weight[cc[k]], g_sw[k], sizeof(g_sw[k])); }
++		else { memcpy(g_sb[k], r->pbuf[cc[k]], sizeof(g_sb[k])); memcpy(g_sw[k], r->weight[cc[k]], sizeof(g_sw[k])); }
++	}
++	for (int k = 0; k < 4; k++) {
++		if (restore) memcpy(r->Pmatrix[pp[k]], g_sP[k], sizeof(g_sP[k])); else memcpy(g_sP[k], r->Pmatrix[pp[k]], sizeof(g_sP[k]));
++	}
++	if (restore) { g_enc_jold_flag = g_s_jold; g_wdec = g_s_wdec; g_wdec_valid = g_s_wdec_valid; g_wext = g_s_wext; }
++	else { g_s_jold = g_enc_jold_flag; g_s_wdec = g_wdec; g_s_wdec_valid = g_wdec_valid; g_s_wext = g_wext; }
++}
++// ---------------------------------------------------------------------------------------------
+ #include "mcc.h"
+ #include "stream.h"
+ 
+@@ -722,7 +777,7 @@
+ 	// //(long)((IntRes+7)/8) = ceil(IntRes/8)
+ 	//	long BufSize = ((long)((IntRes+7)/8)+1)*N + (4*P + 128)*(1+(1<<Sub));
+ 	// for RLS-LMS
+-	long BufSize = long(IntRes/8+10)*N*2;
++	long BufSize = long(IntRes/8+10)*N*2 + (1L<<22);  // headroom: Rice codes after a predictor reset can exceed this
+ 
+ 	tmpbuf1 = new unsigned char[BufSize];				// Buffer for one channel
+ 
+@@ -1376,8 +1431,11 @@
+ 
+ 	if (RLSLMS)
+ 	{
+-		if (RAframe) RLSLMS_ext=7;
++		if (RAframe || g_safe_last) RLSLMS_ext=7;
++		g_safe_last = 0;
+ 		initCoefTable(RLSLMS, CoefTable);
++		if (g_wdec_valid && dec_need(&c_mode_table) == 7) RLSLMS_ext=7;
++		g_wext = 0;
+ 		RESET = (RLSLMS_ext==7);
+ 	}
+ 
+@@ -1808,6 +1866,7 @@
+ 
+ 				if (RLSLMS)   // independent channel
+ 				{
++					snap_state(&rlslms_ptr, c0, c1, 0);
+ 					for(i=0;i<N;i++) MccBuf.m_dmat[c0][i]=x[c0][i];		// Save input
+ 					rlslms_ptr.channel = c0;
+ 					analyze(x[c0], N, &rlslms_ptr ,RAframe || RESET, IntRes, &MccBuf);
+@@ -1844,10 +1903,11 @@
+ 					{
+ 						// Copy safe_mode_table
+ 						memcpy(&c_mode_table, &safe_mode_table, sizeof(mtable));
+-						RLSLMS_ext = 7;
++						RLSLMS_ext = 7; g_safe_last = 1;
+ 						RESET = 1;
+ 
+ 						// Redo everything
++						snap_state(&rlslms_ptr, c0, c1, 1);
+ 						rlslms_ptr.channel = c0;
+ 						analyze(x[c0], N, &rlslms_ptr ,RAframe || RESET, IntRes, &MccBuf);
+ 						for(i=0;i<N;i++) MccBuf.m_dmat[c0][i]=x[c0][i];
+@@ -1881,6 +1941,7 @@
+ 						MccBuf.m_dmat[c0][i]=x[c0][i];
+ 						MccBuf.m_dmat[c1][i]=x[c1][i];
+ 					}
++					snap_state(&rlslms_ptr, c0, c1, 0);
+ 					rlslms_ptr.channel = c0;
+ 					analyze_joint(x[c0],x[c1],N, &rlslms_ptr, RAframe || RESET, IntRes, &mono_frame, &MccBuf);
+ 					for(i=0;i<N;i++)						// Restore input
+@@ -1911,13 +1972,14 @@
+ 					{
+ 						// Copy safe_mode_table
+ 						memcpy(&c_mode_table, &safe_mode_table, sizeof(mtable));
+-						RLSLMS_ext = 7;
++						RLSLMS_ext = 7; g_safe_last = 1;
+ 						RESET = 1;
+ 
+ 						// Redo everthing
+ 						xpr0=&MccBuf.m_xpara[c0];
+ 						xpr1=&MccBuf.m_xpara[c1];
+ 
++						snap_state(&rlslms_ptr, c0, c1, 1);
+ 						rlslms_ptr.channel = c0;
+ 						analyze_joint(x[c0],x[c1],N, &rlslms_ptr, RAframe || RESET, IntRes, &mono_frame, &MccBuf);
+ 						for(i=0;i<N;i++) MccBuf.m_dmat[c0][i]=x[c0][i];
+@@ -1953,6 +2015,7 @@
+ 		for (sce = 0; sce < SCE; sce++)
+ 		{
+ 			c0 = sce+2*CPE;
++			snap_state(&rlslms_ptr, c0, c0, 0);
+ 			for(i=0;i<N;i++) MccBuf.m_dmat[c0][i]=x[c0][i];		// Save input
+ 			rlslms_ptr.channel = c0;
+ 			analyze(x[c0], N, &rlslms_ptr, RAframe || RESET, IntRes, &MccBuf);
+@@ -1974,11 +2037,12 @@
+ 			{
+ 				// Copy safe_mode_table
+ 				memcpy(&c_mode_table, &safe_mode_table, sizeof(mtable));
+-				RLSLMS_ext = 7;
++				RLSLMS_ext = 7; g_safe_last = 1;
+ 				RESET = 1;
+ 
+ 				// Redo everything
+ 				c0 = sce+2*CPE;	
++				snap_state(&rlslms_ptr, c0, c0, 1);
+ 				rlslms_ptr.channel = c0;
+ 				analyze(x[c0], N, &rlslms_ptr, RAframe || RESET, IntRes, &MccBuf);
+ 				for(i=0;i<N;i++) MccBuf.m_dmat[c0][i]=x[c0][i];
+@@ -2907,9 +2971,13 @@
+ 	if (RLSLMS)
+ 	{
+ 		out.WriteBits((UINT) mono_frame,1);
+-		//printf("%d %d ",RLSLMS_ext,optP);
++		short ext_save = RLSLMS_ext;
++		if (RLSLMS_ext != 7) { int nb = dec_need(&c_mode_table); if (nb) {
++			if (g_wext == 7 || nb == 7) { if (g_wext != 7) fprintf(stderr, "WARNING: RLS-LMS table change needs a reset\n"); RLSLMS_ext = 7; }
++			else RLSLMS_ext = (short)(RLSLMS_ext | nb); } }
+ 		if (RLSLMS_ext!=0)
+ 		{
++			dec_apply(&g_wdec, RLSLMS_ext, &c_mode_table); g_wdec_valid = 1; g_wext = RLSLMS_ext;
+ 			out.WriteBits((UINT) 1,1);
+ 			out.WriteBits((UINT) RLSLMS_ext,3);
+ 			if (RLSLMS_ext&0x01) // change lambda only
+@@ -2943,6 +3011,7 @@
+ 		{
+ 			out.WriteBits(0,1);
+ 		}
++		RLSLMS_ext = ext_save;
+ 		//RLSLMS_ext=0;
+ 	}
+ 
+--- a/src/lms.cpp
++++ b/src/lms.cpp
+@@ -936,6 +936,7 @@
+ // the two block of residual errors using DPCM+Joints stereo RLS+LMS 
+ // predictor
+ /*******************************************************************/ 
++short g_enc_jold_flag = 0;
+ void analyze_joint(int *x0, int *x1, long N, rlslms_buf_ptr *rlslms_ptr,
+ 				   short RA, short IntRes, short *mono_frame, 
+ 				   MCC_ENC_BUFFER *mccbuf)
+@@ -943,7 +944,7 @@
+ 	char *xpr0, *xpr1;
+ 	long i;
+ 	short ch;
+-	static short old_flag=0;
++	short &old_flag = g_enc_jold_flag;
+ 	int x2[65536],d[65536];
+ 	ch = rlslms_ptr->channel;
+ 	xpr0 = &mccbuf->m_xpara[ch];
