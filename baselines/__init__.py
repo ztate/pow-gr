@@ -1,2 +1,2 @@
 # SPDX-License-Identifier: MIT
-"""Published synchrowaveform coders, reimplemented for comparison."""
+"""Published point-on-wave coders, reimplemented for comparison."""

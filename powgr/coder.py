@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""GR coder: lossless synchrowaveform compression by adaptive prediction and adaptive Golomb-Rice coding.
+"""GR coder: lossless point-on-wave compression by adaptive prediction and adaptive Golomb-Rice coding.
 
 Per channel, sample by sample (no look-ahead):
   1. d[n] = x[n] - x[n-1]
@@ -115,6 +115,11 @@ def _kernel(data, decode, buf, T, w0, p, h, ncyc, lam, delta, q, mu,
             lam0=0.0, lgrow=1.0, bpos=np.zeros(0, np.int64)):
     """Encode (decode=False: data = x, writes buf) or decode (data = out array, reads buf).
     Returns (bytes written/read, frames). bpos (encoding, optional): bits written after each sample."""
+    # Keep the short-term taps d[n-1..n-p] clear of the cycle-lag taps (offsets from -h): at low sampling
+    # rates (e.g., 16 samples per cycle with p = 16) d[n-T] would otherwise be both, and the duplicated
+    # regressor makes RLS unstable on long records (bench/study_16spc.py). Same rule as nweights(..., T).
+    if (ncyc > 0 or kavg > 0) and p > T - h - 1:
+        p = max(T - h - 1, 0)
     n_tot = data.shape[0]
     x = np.zeros(n_tot, np.int64)
     d = np.zeros(n_tot, np.float64)
@@ -320,8 +325,16 @@ def _args(cfg: Cfg, fs: float, f0: float):
     return T, w0
 
 
-def nweights(cfg: Cfg, nref: int = 0) -> int:
-    return cfg.p + cfg.ncyc * (2 * cfg.h + 1) + ((2 * cfg.h + 1) if cfg.kavg > 0 else 0) + nref * cfg.xref
+def short_taps(cfg: Cfg, T: int | None = None) -> int:
+    """Short-term taps actually used: cfg.p, limited to T - h - 1 when cycle-lag taps are on (see _kernel)."""
+    if T is not None and (cfg.ncyc > 0 or cfg.kavg > 0) and cfg.p > T - cfg.h - 1:
+        return max(T - cfg.h - 1, 0)
+    return cfg.p
+
+
+def nweights(cfg: Cfg, nref: int = 0, T: int | None = None) -> int:
+    """Stage-1 weights; with T given, after the short-term tap limit of short_taps."""
+    return short_taps(cfg, T) + cfg.ncyc * (2 * cfg.h + 1) + ((2 * cfg.h + 1) if cfg.kavg > 0 else 0) + nref * cfg.xref
 
 
 def _refd(ref, n: int, xref: int) -> np.ndarray:
@@ -344,7 +357,7 @@ def encode_channel(x: np.ndarray, fs: float, cfg: Cfg, f0: float = 50.0, bits: i
     xi = x.astype(np.int64)
     buf = np.zeros(x.size * 4 + 64, np.uint8)
     eout = np.zeros(x.size, np.int64) if resid is None else resid
-    wout = np.zeros(nweights(cfg, rd.shape[1] if rl else 0)) if wfinal is None else wfinal
+    wout = np.zeros(nweights(cfg, rd.shape[1] if rl else 0, T)) if wfinal is None else wfinal
     lo, hi = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
     common = (T, w0, cfg.p, cfg.h, cfg.ncyc, cfg.lam, cfg.delta, cfg.q, cfg.mu, cfg.frame, cfg.key,
               cfg.prior, cfg.reset, cfg.adapt, lo, hi)

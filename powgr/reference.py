@@ -82,7 +82,9 @@ def encode(x: np.ndarray, prm: Params, ref: np.ndarray | None = None, trace: boo
     dref = np.zeros((n_tot, max(R, 1)))
     if R:
         dref[1:] = np.diff(ref.astype(np.int64), axis=0)
-    M = prm.p + prm.C * (2 * prm.h + 1) + R * prm.L
+    # short-term taps kept clear of the cycle-lag taps (offsets from -h), as in the coder
+    p = min(prm.p, max(T - prm.h - 1, 0)) if prm.C > 0 else prm.p
+    M = p + prm.C * (2 * prm.h + 1) + R * prm.L
     lo, hi = -(1 << (prm.bits - 1)), (1 << (prm.bits - 1)) - 1
     bw = BitWriter()
     xs = np.zeros(n_tot, np.int64)       # decoded samples (= x)
@@ -108,14 +110,14 @@ def encode(x: np.ndarray, prm: Params, ref: np.ndarray | None = None, trace: boo
         # --- regression vector (zero where history lies before the keyframe)
         def D(m):
             return d[m] if m >= s0 + 1 else 0.0
-        u = [D(n - 1 - j) for j in range(prm.p)]
+        u = [D(n - 1 - j) for j in range(p)]
         u += [D(n - c * T + j) if n - c * T + j < n else 0.0 for c in range(1, prm.C + 1) for j in range(-prm.h, prm.h + 1)]
         u += [dref[n - l, r] if n - l >= s0 + 1 else 0.0 for r in range(R) for l in range(prm.L)]
         u = np.array(u)
         # --- prior 2: one cycle into the interval, switch to the one-cycle predictor d[n] = d[n-T]
         if prm.prior == 2 and prm.C > 0 and n - s0 == T + prm.h + 1:
             S.w[:] = 0.0
-            S.w[prm.p + prm.h] = 1.0
+            S.w[p + prm.h] = 1.0
         y1 = float(S.w @ u)
         rh = np.array([r1[n - 1 - j] if n - 1 - j >= s0 + 1 else 0.0 for j in range(prm.q)]) if prm.q else np.zeros(1)
         y2 = float(S.v[:prm.q] @ rh) if prm.q else 0.0
@@ -185,4 +187,16 @@ if __name__ == "__main__":   # bit-exactness check against powgr.coder
         a, _ = g.encode_channel(sig, fs, cfg, f0, 16, ref=ref if L else None)
         b, _, _ = encode(sig, prm, ref if L else None)
         print(f"key={key} prior={prior} L={L}: coder {a.size} B, reference {len(b)} B, identical: {bytes(a) == b}")
+        assert bytes(a) == b
+    # 16 samples per cycle (T = 16): the short-term taps are limited to T - h - 1 = 14
+    fs = 800.0
+    t = np.arange(800) / fs
+    sig = np.round(3000 * np.sin(2 * np.pi * f0 * t) + 300 * np.sin(2 * np.pi * 3 * f0 * t + 0.4)
+                   + rng.normal(0, 4, t.size)).astype(np.int64)
+    for key, prior in [(0, 1), (2, 2)]:
+        cfg = g.Cfg(p=16, ncyc=4, h=1, q=32, frame=80, key=key, prior=prior)
+        prm = Params(fs, f0, 16, p=16, C=4, h=1, L=0, q=32, frame=80, key=key, prior=prior)
+        a, _ = g.encode_channel(sig, fs, cfg, f0, 16)
+        b, _, _ = encode(sig, prm)
+        print(f"T=16 key={key} prior={prior}: coder {a.size} B, reference {len(b)} B, identical: {bytes(a) == b}")
         assert bytes(a) == b

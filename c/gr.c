@@ -43,6 +43,10 @@ static int64_t ring(int64_t lag) {             /* mask of the smallest power-of-
 int gr_init(gr_state *s, const gr_cfg *c, int T, const double *w0, int nw0, int nbits, int R, int rl) {
     memset(s, 0, sizeof *s);
     s->c = *c; s->T = T; s->w0 = w0; s->nw0 = nw0; s->nbits = nbits;
+    /* keep the short-term taps d[n-1..n-p] clear of the cycle-lag taps (offsets from -h): with p >= T - h,
+       d[n-T] would be both, and the duplicated regressor makes RLS unstable on long records */
+    if ((c->ncyc > 0 || c->kavg > 0) && s->c.p > T - c->h - 1) s->c.p = T - c->h - 1 > 0 ? T - c->h - 1 : 0;
+    c = &s->c;
     s->R = rl > 0 ? R : 0; s->rl = rl > 0 ? rl : 0;
     s->xmin = -((int64_t)1 << (nbits - 1)); s->xmax = ((int64_t)1 << (nbits - 1)) - 1;
     int g = 2 * c->h + 1;

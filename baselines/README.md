@@ -1,4 +1,4 @@
-# Published synchrowaveform coders, reimplemented for comparison
+# Published point-on-wave coders, reimplemented for comparison
 
 `published.py` holds the baselines that the paper compares GR with. Every coder codes each frame
 independently, as its paper does, and every output is decoded and compared with the input.

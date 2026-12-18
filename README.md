@@ -1,4 +1,4 @@
-# POW-GR: lossless streaming compression of point-on-wave (synchrowaveform) data
+# POW-GR: lossless streaming compression of point-on-wave data
 
 Reference implementation of the coder in
 
@@ -17,7 +17,7 @@ no predictor coefficients are transmitted.
 | `c/` | a C99 implementation, bit-exact with `powgr/coder.py` (see `c/README.md`) |
 | `tests/` | synthetic test vectors and the bit-exactness check for the C coder |
 | `examples/roundtrip.py` | codes and decodes a synthetic three-phase record in every mode |
-| `baselines/` | the published synchrowaveform coders the paper compares with (CHDM-VB, Slipstream, DSL, MHC), reimplemented, with a check of the Slipstream port against its reference code and a fix for the MPEG-4 ALS reference encoder (see `baselines/README.md`) |
+| `baselines/` | the published point-on-wave coders the paper compares with (CHDM-VB, Slipstream, DSL, MHC), reimplemented, with a check of the Slipstream port against its reference code and a fix for the MPEG-4 ALS reference encoder (see `baselines/README.md`) |
 | `examples/compare.py` | codes a synthetic record with GR and every published coder, every frame independent |
 
 ## Quick start
@@ -55,6 +55,15 @@ The arithmetic is double precision. Encoder and decoder agree bit for bit on one
 platforms, use the C coder built as shipped (`-ffp-contract=off`), which is checked on x86 and Arm. A
 deployable coder would use fixed-point arithmetic. There is no error detection, and the stream has no
 container format: the caller keeps the sampling rate, nominal frequency, resolution, mode and sample count.
+
+## Changes
+
+- **1.0.1** (2026-12-18): when cycle-lag taps are used, the short-term taps are limited to `p <= T - h - 1`,
+  so that no short-term tap coincides with a cycle-lag tap. With the default `p = 16`, `h = 1`, this changes the
+  bitstream only at 17 or fewer samples per cycle (e.g., 16 samples per cycle uses 14 short-term taps); there,
+  the duplicated regressor had made the RLS update unstable on long records. Two test vectors at 16 samples per
+  cycle are added.
+- **1.0.0** (2026-12-16): first release.
 
 ## Citation
 

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* gr.h -- C implementation of the GR synchrowaveform coder (powgr/coder.py), bit-exact with the Python coder.
+/* gr.h -- C implementation of the GR point-on-wave coder (powgr/coder.py), bit-exact with the Python coder.
  *
  * One channel, sample by sample: RLS over short-term, cycle-lag and inter-channel taps on first
  * differences, NLMS on the RLS residual, adaptive Golomb-Rice with escape; frames with keyframes.

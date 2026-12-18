@@ -3,7 +3,8 @@
 
 Synthetic data only (no dataset excerpts), so the vectors can live in the repository and run in CI:
 three phase voltages and three currents at 60 Hz, sampled at 7.68 kHz (T = 128), 6 s, with harmonics,
-white noise, a 40% voltage sag, a 25-degree phase jump, and a current step; plus one 24-bit channel.
+white noise, a 40% voltage sag, a 25-degree phase jump, and a current step; plus one 24-bit channel,
+and Va subsampled to 16 samples per cycle (T = 16), where the short-term taps are limited to T - h - 1.
 For every channel (with the sweeps' inter-channel references) and every mode, the expected stream is
 coded by powgr/coder.py and stored as its SHA-256 and length in vectors.json.
 
@@ -95,9 +96,24 @@ def main() -> None:
             cases.append({"input": name, "channel": c, "bits": bits[c], "mode": mode, "refs": len(rc),
                           "params": params(cfg, T, w0, bits[c], XREF if ref is not None else 0),
                           "bytes": int(st.size), "sha256": hashlib.sha256(st.tobytes()).hexdigest()})
+    # 16 samples per cycle (Va subsampled by 8, T = 16): exercises the short-term tap limit p <= T - h - 1
+    fs16 = FS / 8
+    x16 = X[::8, 0]
+    n16 = x16.size
+    T16, w16 = g._args(g.Cfg(), fs16, F0)
+    name = "ch_16spc.bin.gz"
+    raw = np.array([n16, 0], "<i8").tobytes() + x16.astype("<i8").tobytes()
+    (HERE / name).write_bytes(gzip.compress(raw, 9, mtime=0))
+    for mode, cfg in (("stateful", dataclasses.replace(BASE, key=0, prior=1, frame=10 ** 9)),
+                      ("key-1s", dataclasses.replace(BASE, key=10, prior=2, frame=96))):
+        st, nfr = g.encode_channel(x16, fs16, cfg, F0, 16)
+        assert np.array_equal(g.decode_channel(st, n16, fs16, cfg, F0, 16), x16)
+        cases.append({"input": name, "channel": 0, "bits": 16, "mode": mode + "-16spc", "refs": 0,
+                      "params": params(cfg, T16, w16, 16, 0),
+                      "bytes": int(st.size), "sha256": hashlib.sha256(st.tobytes()).hexdigest()})
     (HERE / "vectors.json").write_text(json.dumps({"fs": FS, "f0": F0, "samples": n, "cases": cases}, indent=1),
                                        encoding="utf-8")
-    print(len(cases), "cases;", sum((HERE / f"ch{c}.bin.gz").stat().st_size for c in range(X.shape[1])) // 1024, "kB of inputs")
+    print(len(cases), "cases;", sum(f.stat().st_size for f in HERE.glob("ch*.bin.gz")) // 1024, "kB of inputs")
 
 
 if __name__ == "__main__":

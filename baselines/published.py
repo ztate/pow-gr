@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""Reimplementations of published lossless synchrowaveform (point-on-wave) coders, for comparison.
+"""Reimplementations of published lossless point-on-wave coders, for comparison.
 
 CHDM-VB, DSL and MHC are reconstructed from their papers' descriptions: they are faithful-in-spirit
 baselines, not the authors' implementations (baselines/README.md lists the choices the papers leave open).
