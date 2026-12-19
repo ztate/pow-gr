@@ -95,7 +95,9 @@ Windows objects use MSVC name mangling, so they link only with the MSVC toolchai
 `lib/linux/lpc_adapt_x86_64.o` links with g++:
 
 ```sh
-g++ -O2 -DNDEBUG -DLPC_ADAPT -DWARN_BUFFERSIZEDB_OVER_24BIT -DPERMIT_SAMPLERATE_OVER_16BIT     -fno-strict-aliasing -std=gnu++98 -Isrc -Isrc/AlsImf -Isrc/AlsImf/Mp4     src/*.cpp src/AlsImf/*.cpp src/AlsImf/Mp4/*.cpp lib/linux/lpc_adapt_x86_64.o -o mp4alsRM23
+g++ -O2 -DNDEBUG -DLPC_ADAPT -DWARN_BUFFERSIZEDB_OVER_24BIT -DPERMIT_SAMPLERATE_OVER_16BIT \
+    -fno-strict-aliasing -std=gnu++98 -Isrc -Isrc/AlsImf -Isrc/AlsImf/Mp4 \
+    src/*.cpp src/AlsImf/*.cpp src/AlsImf/Mp4/*.cpp lib/linux/lpc_adapt_x86_64.o -o mp4alsRM23
 ```
 
 Built without `-DLPC_ADAPT`, the same source gives byte for byte the same streams as the Windows build at

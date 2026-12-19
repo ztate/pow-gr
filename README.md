@@ -58,6 +58,8 @@ container format: the caller keeps the sampling rate, nominal frequency, resolut
 
 ## Changes
 
+- **1.0.3** (2026-12-19): documentation only; the ALS build command in `baselines/README.md` keeps its line
+  breaks.
 - **1.0.2** (2026-12-19): documentation only; the coder is unchanged. `baselines/README.md` now gives the
   MPEG-4 ALS settings the paper compares with in each mode: with independent frames, the encoder's
   optimum-compression settings (`-7`, adaptive prediction order), and how to build RM23 with its
