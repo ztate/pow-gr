@@ -78,9 +78,32 @@ python baselines/slipstream_check/verify.py baselines/slipstream_check/slipstrea
 
 ## MPEG-4 ALS
 
-The paper compares GR with the MPEG-4 ALS reference encoder (RM23). In RLS-LMS mode that encoder
-sometimes produces streams that the reference decoder cannot decode. `als/` describes the defects and
-holds a patch for the encoder; decoding still uses the unmodified reference decoder.
+The paper compares GR with the MPEG-4 ALS reference encoder (RM23), in the mode matching each GR mode, with
+joint-stereo coding on (the default) and off (`-i`), whichever codes the record smaller:
+
+| GR mode | ALS settings (plus `-n<frame length>`) |
+|---|---|
+| stateful | RLS-LMS: `-z3 -r0` |
+| keyframe every second | RLS-LMS with random access every second: `-z3 -r10` |
+| every frame independent | LPC with the optimum-compression settings `-7` (adaptive prediction order, BGMC codes, block switching, LSB check), as `-b -g5 -l -a -o<P>` with each frame decodable on its own (`-r-1`); `P` is the largest of 10, 32, 64, ..., 512, 1023 below the frame length |
+
+**The adaptive prediction order needs the official package.** RM23 ships the order-selection algorithm
+(`lpc_adapt`) only as object files, in the `lib/` folder of the official package from TU Berlin
+(`mp4alsRM23.zip`, also in the Internet Archive). Copies of the source without `lib/` (for example the GitHub
+mirror kojima-r/mp4alsRM23) build an encoder in which `-a` and `-7` silently fall back to a fixed order. The
+Windows objects use MSVC name mangling, so they link only with the MSVC toolchain; on Linux,
+`lib/linux/lpc_adapt_x86_64.o` links with g++:
+
+```sh
+g++ -O2 -DNDEBUG -DLPC_ADAPT -DWARN_BUFFERSIZEDB_OVER_24BIT -DPERMIT_SAMPLERATE_OVER_16BIT     -fno-strict-aliasing -std=gnu++98 -Isrc -Isrc/AlsImf -Isrc/AlsImf/Mp4     src/*.cpp src/AlsImf/*.cpp src/AlsImf/Mp4/*.cpp lib/linux/lpc_adapt_x86_64.o -o mp4alsRM23
+```
+
+Built without `-DLPC_ADAPT`, the same source gives byte for byte the same streams as the Windows build at
+fixed orders.
+
+**RLS-LMS fix.** In RLS-LMS mode the reference encoder sometimes produces streams that the reference decoder
+cannot decode. `als/` describes the defects and holds a patch for the encoder; decoding still uses the
+unmodified reference decoder.
 
 ## Licences
 

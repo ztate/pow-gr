@@ -58,6 +58,10 @@ container format: the caller keeps the sampling rate, nominal frequency, resolut
 
 ## Changes
 
+- **1.0.2** (2026-12-19): documentation only; the coder is unchanged. `baselines/README.md` now gives the
+  MPEG-4 ALS settings the paper compares with in each mode: with independent frames, the encoder's
+  optimum-compression settings (`-7`, adaptive prediction order), and how to build RM23 with its
+  adaptive-order module, which copies of the source without the official `lib/` folder lack.
 - **1.0.1** (2026-12-18): when cycle-lag taps are used, the short-term taps are limited to `p <= T - h - 1`,
   so that no short-term tap coincides with a cycle-lag tap. With the default `p = 16`, `h = 1`, this changes the
   bitstream only at 17 or fewer samples per cycle (e.g., 16 samples per cycle uses 14 short-term taps); there,
