@@ -58,6 +58,9 @@ container format: the caller keeps the sampling rate, nominal frequency, resolut
 
 ## Changes
 
+- **1.0.4** (2026-12-20): documentation only; the coder is unchanged. With independent frames, the paper now
+  compares with MPEG-4 ALS using `-7` plus the two prediction tools that `-7` leaves off, long-term prediction
+  (`-p`) and multi-channel correlation (`-t`); see `baselines/README.md`.
 - **1.0.3** (2026-12-19): documentation only; the ALS build command in `baselines/README.md` keeps its line
   breaks.
 - **1.0.2** (2026-12-19): documentation only; the coder is unchanged. `baselines/README.md` now gives the

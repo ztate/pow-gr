@@ -85,7 +85,7 @@ joint-stereo coding on (the default) and off (`-i`), whichever codes the record 
 |---|---|
 | stateful | RLS-LMS: `-z3 -r0` |
 | keyframe every second | RLS-LMS with random access every second: `-z3 -r10` |
-| every frame independent | LPC with the optimum-compression settings `-7` (adaptive prediction order, BGMC codes, block switching, LSB check), as `-b -g5 -l -a -o<P>` with each frame decodable on its own (`-r-1`); `P` is the largest of 10, 32, 64, ..., 512, 1023 below the frame length |
+| every frame independent | LPC with the optimum-compression settings `-7` (adaptive prediction order, BGMC codes, block switching, LSB check), as `-b -g5 -l -a -o<P>` with each frame decodable on its own (`-r-1`); `P` is the largest of 10, 32, 64, ..., 512, 1023 below the frame length. Added to these are the two prediction tools that `-7` leaves off: long-term prediction (`-p`) and multi-channel correlation over all channels (`-t<channels>`, files of two or more channels; with `-i` it is off) |
 
 **The adaptive prediction order needs the official package.** RM23 ships the order-selection algorithm
 (`lpc_adapt`) only as object files, in the `lib/` folder of the official package from TU Berlin
